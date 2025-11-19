@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>Secrétaire DENTIPLUS Bruxelles – Sans OpenAI</title>
+</head>
+<body>
+  <h1>DENTIPLUS Bruxelles – Secrétaire active 24/7</h1>
+  <p>Rue du Luxembourg 15, 1000 Bruxelles | L-V 9h-19h · S 9h-13h</p>
+  <pre id="log"></pre>
+
+  <script>
+    // Ta config finale (tout est rempli pour toi)
+    const CONFIG = {
+      twilio_sid: "ACb4b0671fd97d77864",
+      twilio_token: "756476758b734508777aeel",
+      twilio_number: "+18162828217",
+      dentist_phone: "+32467801041"
+    };
+
+    const log = (txt) => {
+      document.getElementById("log").innerHTML += new Date().toLocaleTimeString() + " → " + txt + "<br>";
+    };
+
+    addEventListener("fetch", event => {
+      event.respondWith(handle(event.request));
+    });
+
+    async function handle(request) {
+      const url = new URL(request.url);
+
+      if (url.pathname === "/") {
+        return new Response(`<h1>DENTIPLUS – Secrétaire en ligne ! 🦷</h1><p>Webhook /voice prêt.</p>`, {
+          headers: { "Content-Type": "text/html" }
+        });
+      }
+
+      if (url.pathname === "/voice" && request.method === "POST") {
+        const form = await request.formData();
+        const speech = (form.get("SpeechResult") || "").trim().toLowerCase();
+        const callSid = form.get("CallSid");
+
+        log(`Appel ${callSid}: "${speech}"`);
+
+        let reply = "Bonjour et bienvenue chez DENTIPLUS Bruxelles, Rue du Luxembourg 15. Souhaitez-vous prendre rendez-vous ou obtenir des renseignements ? Dites-moi.";
+
+        if (speech.includes("rdv") || speech.includes("rendez") || speech.includes("prendre")) {
+          reply = "Parfait ! Dites-moi votre nom, la date et l'heure souhaitées, par exemple : Jean Dupont, mardi 14 heures pour détartrage.";
+          await sendSMS(`🦷 RDV demandé par patient : "${form.get("SpeechResult")}"`);
+        } else if (speech.includes("horaires") || speech.includes("ouvert")) {
+          reply = "Nous sommes ouverts du lundi au vendredi de 9 heures à 19 heures, et le samedi de 9 heures à 13 heures.";
+        } else if (speech.includes("adresse")) {
+          reply = "Notre cabinet est situé au Rue du Luxembourg 15, 1000 Bruxelles.";
+        } else if (speech.includes("tarif") || speech.includes("prix")) {
+          reply = "Une consultation coûte 70 euros, blanchiment des dents 350 euros, implant à partir de 1500 euros.";
+        } else if (speech.includes("merci") || speech.includes("au revoir")) {
+          reply = "Avec plaisir ! Belle journée et à bientôt chez DENTIPLUS.";
+        } else if (speech.trim() !== "") {
+          reply = "Merci pour votre message. Je le transmets immédiatement au cabinet.";
+          await sendSMS(`Message patient : "${form.get("SpeechResult")}"`);
+        }
+
+        const twiml = `<?xml version="1.0" encoding="UTF-8"?>
+        <Response>
+          <Say voice="alice" language="fr-FR">${escapeXml(reply)}</Say>
+          <Gather input="speech" language="fr-FR" speechTimeout="auto" action="/voice" method="POST" timeout="10">
+            <Say voice="alice" language="fr-FR">Je vous écoute.</Say>
+          </Gather>
+          <Say voice="alice" language="fr-FR">Merci pour votre appel. À bientôt !</Say>
+          <Hangup/>
+        </Response>`;
+
+        return new Response(twiml, { headers: { "Content-Type": "text/xml" } });
+      }
+
+      return new Response("OK", { status: 200 });
+    }
+
+    async function sendSMS(msg) {
+      const body = new URLSearchParams({
+        To: CONFIG.dentist_phone,
+        From: CONFIG.twilio_number,
+        Body: "DENTIPLUS : " + msg + " – " + new Date().toLocaleString("fr-BE")
+      });
+      try {
+        await fetch(`https://api.twilio.com/2010-04-01/Accounts/${CONFIG.twilio_sid}/Messages.json`, {
+          method: "POST",
+          headers: {
+            "Authorization": "Basic " + btoa(CONFIG.twilio_sid + ":" + CONFIG.twilio_token),
+            "Content-Type": "application/x-www-form-urlencoded"
+          },
+          body: body.toString()
+        });
+        log("SMS envoyé à ton +32467801041 !");
+      } catch (e) {
+        log("Erreur SMS : " + e);
+      }
+    }
+
+    function escapeXml(unsafe) {
+      return unsafe.replace(/[<>&'"]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&apos;'}[c]));
+    }
+
+    log("Secrétaire DENTIPLUS prête !");
+  </script>
+</body>
+</html>
